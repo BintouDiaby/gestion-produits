@@ -4,10 +4,9 @@ metadata:
   name: php-service
   namespace: gestion-produits
 spec:
-  type: NodePort
+  type: LoadBalancer
   selector:
     app: php
   ports:
     - port: 80
       targetPort: 80
-      nodePort: 30080

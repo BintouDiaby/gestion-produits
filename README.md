@@ -53,7 +53,24 @@ kubectl get all -n gestion-produits
 kubectl get pvc -n gestion-produits
 ```
 
-L'application est accessible sur `http://localhost:30080` (NodePort, cluster Docker Desktop local).
+Le service `php-service` est de type `LoadBalancer`. Sur le cluster Kubernetes intégré à Docker
+Desktop (mode `kind`), cela nécessite [MetalLB](https://metallb.universe.tf/) pour obtenir une IP
+externe (à installer une seule fois sur le cluster) :
+
+```bash
+kubectl apply -f https://raw.githubusercontent.com/metallb/metallb/v0.14.8/config/manifests/metallb-native.yaml
+kubectl wait --for=condition=ready pod -l app=metallb -n metallb-system --timeout=90s
+kubectl apply -f k8s/07-metallb-config.yaml
+kubectl get svc php-service -n gestion-produits   # EXTERNAL-IP assignée (ex: 172.22.255.200)
+```
+
+Sous Windows, cette IP appartient au réseau Docker interne et n'est pas routée par l'hôte. Pour
+tester depuis le poste de travail, utiliser un port-forward :
+
+```bash
+kubectl port-forward -n gestion-produits svc/php-service 18080:80
+# Application accessible sur http://localhost:18080
+```
 
 ### Scalabilité
 
