@@ -1,0 +1,65 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [ master ]
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.vars.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set version
+        id: vars
+        run: echo "version=$(echo ${GITHUB_SHA} | cut -c1-7)" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push PHP image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./app
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/gestion-produits-php:${{ steps.vars.outputs.version }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/gestion-produits-php:latest
+
+      - name: Build and push MySQL image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./db
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/gestion-produits-mysql:${{ steps.vars.outputs.version }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/gestion-produits-mysql:latest
+
+  deploy:
+    needs: build-and-push
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy to Kubernetes (docker-desktop, local cluster)
+        shell: pwsh
+        run: |
+          $user = "${{ secrets.DOCKERHUB_USERNAME }}"
+          $version = "${{ needs.build-and-push.outputs.version }}"
+
+          (Get-Content k8s/03-mysql-deployment.yaml) `
+            -replace 'DOCKERHUB_USER', $user -replace 'APP_VERSION', $version |
+            Set-Content k8s/03-mysql-deployment.yaml
+
+          (Get-Content k8s/05-php-deployment.yaml) `
+            -replace 'DOCKERHUB_USER', $user -replace 'APP_VERSION', $version |
+            Set-Content k8s/05-php-deployment.yaml
+
+          kubectl apply -f k8s/
+          kubectl -n gestion-produits rollout status deployment/mysql
+          kubectl -n gestion-produits rollout status deployment/php
